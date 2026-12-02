@@ -2155,11 +2155,49 @@ let grandTotalVal = calculate();
     }
 }
 // ฟังก์ชันสำหรับเปลี่ยนรหัสประจำเครื่อง
-function setMachineId() {
-    let currentId = localStorage.getItem('quot_machine_id') || '01';
+// ==========================================
+// ระบบตั้งค่าและบันทึกรหัสประจำเครื่องลง Firebase Cloud
+// ==========================================
+
+// ฟังก์ชันดึงรหัสเครื่อง (ดึงจาก Firestore ก่อน ถ้าไม่มีค่อย fallback ไป LocalStorage)
+async function getMachineIdFromCloud() {
+    let cachedId = localStorage.getItem('quot_machine_id') || '01';
+    
+    try {
+        if (typeof firebase !== 'undefined') {
+            if (!firebase.apps.length) {
+                firebase.initializeApp(firebaseConfig);
+            }
+            const db = firebase.firestore();
+            
+            // ดึงค่าการตั้งค่ารหัสเครื่องจาก Document กลางบน Firestore (เช่น /settings/machine_config หรือสร้างเก็บไว้ตามโครงสร้าง)
+            const settingDoc = await db.collection("settings").doc("machine_config").get();
+            if (settingDoc.exists && settingDoc.data().machineId) {
+                let cloudId = String(settingDoc.data().machineId).trim().padStart(2, '0');
+                localStorage.setItem('quot_machine_id', cloudId);
+                return cloudId;
+            } else {
+                // ถ้ายังไม่มีบน Cloud ให้บันทึกค่าปัจจุบันขึ้นไปเป็นค่าเริ่มต้น
+                await db.collection("settings").doc("machine_config").set({
+                    machineId: cachedId,
+                    updatedAt: new Date().getTime()
+                }, { merge: true });
+            }
+        }
+    } catch (err) {
+        console.warn("⚠️ ไม่สามารถโหลดรหัสเครื่องจาก Cloud ได้ ใช้ค่าสำรองในเครื่องแทน:", err);
+    }
+    
+    return cachedId.padStart(2, '0');
+}
+
+// ฟังก์ชันสำหรับเปลี่ยนรหัสประจำเครื่อง และบันทึกลงทั้ง Firebase Cloud และ LocalStorage ทันที
+async function setMachineId() {
+    let currentId = await getMachineIdFromCloud();
+    
     Swal.fire({
-        title: 'ตั้งค่ารหัสประจำเครื่อง',
-        text: 'ระบุรหัสเครื่องหรือรหัสพนักงาน (2 หลัก เช่น 01, 02, 03) เพื่อป้องกันเลขบิลชนกัน',
+        title: 'ตั้งค่ารหัสประจำเครื่อง (Cloud Sync)',
+        text: 'ระบุรหัสเครื่องหรือรหัสพนักงาน (2 หลัก เช่น 01, 02, 03) ข้อมูลจะถูกบันทึกซิงค์บน Firebase',
         input: 'text',
         inputValue: currentId,
         showCancelButton: true,
@@ -2170,18 +2208,46 @@ function setMachineId() {
             if (!value || value.trim() === '') {
                 return 'กรุณากรอกรหัสเครื่อง!';
             }
+            if (value.trim().length > 4) {
+                return 'กรุณากรอกรหัสไม่เกิน 4 ตัวอักษร';
+            }
         }
-    }).then((result) => {
+    }).then(async (result) => {
         if (result.isConfirmed) {
             let newId = result.value.trim().padStart(2, '0');
-            localStorage.setItem('quot_machine_id', newId);
-            Swal.fire({
-                icon: 'success',
-                title: 'บันทึกสำเร็จ',
-                text: `รหัสเครื่องปัจจุบันคือ: ${newId}`,
-                timer: 1500,
-                showConfirmButton: false
-            });
+            
+            try {
+                if (typeof firebase !== 'undefined') {
+                    if (!firebase.apps.length) {
+                        firebase.initializeApp(firebaseConfig);
+                    }
+                    const db = firebase.firestore();
+                    
+                    // บันทึกลง Firebase Firestore
+                    await db.collection("settings").doc("machine_config").set({
+                        machineId: newId,
+                        updatedAt: new Date().getTime()
+                    }, { merge: true });
+                }
+                
+                // บันทึกสำรองลง LocalStorage ของเครื่องนี้ด้วย
+                localStorage.setItem('quot_machine_id', newId);
+                
+                Swal.fire({
+                    icon: 'success',
+                    title: 'บันทึกสำเร็จ',
+                    text: `รหัสเครื่องปัจจุบันบน Cloud คือ: ${newId}`,
+                    timer: 1500,
+                    showConfirmButton: false
+                });
+            } catch (err) {
+                console.error("❌ บันทึกรหัสเครื่องลง Cloud ไม่สำเร็จ:", err);
+                Swal.fire({
+                    icon: 'error',
+                    title: 'เกิดข้อผิดพลาด',
+                    text: 'ไม่สามารถบันทึกรหัสเครื่องลง Cloud ได้: ' + err.message
+                });
+            }
         }
     });
 }
