@@ -2035,10 +2035,12 @@ async function executeSave(isNewBill, showSuccessAlert = true, keepOriginalDate 
 
     loadCustomerDropdown();
 
-    let grandTotalVal = calculate();
+let grandTotalVal = calculate();
     let finalBillNo;
     if (isNewBill) {
-        finalBillNo = 'QT' + new Date().getTime();
+        // สร้างเลขสุ่ม 7 หลัก หรือใช้เลขท้าย timestamp 7 หลัก
+        let randomNum = Math.floor(1000000 + Math.random() * 9000000); 
+        finalBillNo = 'QT' + randomNum;
         bNoInput.value = finalBillNo;
     } else {
         if (!bNo) {
