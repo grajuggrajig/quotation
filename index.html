@@ -1246,10 +1246,14 @@
 <span id="backupGroup" style="display: none; gap: 5px; align-items: center;">
     <button class="icon-btn btn-export-ui" data-tip="สำรองข้อมูลทั้งหมด (.JSON)" onclick="exportAllData()"><i class="fa-solid fa-cloud-arrow-down"></i></button>
     <button class="icon-btn btn-import-ui" data-tip="นำเข้าข้อมูลทั้งหมด" onclick="document.getElementById('importAllFile').click()"><i class="fa-solid fa-cloud-arrow-up"></i></button>
+	<button class="icon-btn" style="background: linear-gradient(135deg, #475569, #64748b);" data-tip="ตั้งค่ารหัสเครื่อง" onclick="setMachineId()">
+    <i class="fa-solid fa-desktop"></i>
+	</button>
 </span>
             
             <input type="file" id="importAllFile" style="display:none" accept=".json" onchange="importAllData(event)">
         </div>
+		
     </div>
 
     <div class="panel-divider"></div>
@@ -2038,9 +2042,29 @@ async function executeSave(isNewBill, showSuccessAlert = true, keepOriginalDate 
 let grandTotalVal = calculate();
     let finalBillNo;
     if (isNewBill) {
-        // สร้างเลขสุ่ม 7 หลัก หรือใช้เลขท้าย timestamp 7 หลัก
-        let randomNum = Math.floor(1000000 + Math.random() * 9000000); 
-        finalBillNo = 'QT' + randomNum;
+        // 1. ตรวจสอบหรือขอรหัสเครื่อง (Machine ID) ประจำเครื่องนี้
+        let machineId = localStorage.getItem('quot_machine_id');
+        if (!machineId) {
+            // หากยังไม่เคยตั้งค่า ให้กำหนดค่าเริ่มต้นเป็น '01' หรือให้ผู้ใช้ระบุ
+            machineId = '01'; 
+            localStorage.setItem('quot_machine_id', machineId);
+        }
+
+        // 2. ดึงปี พ.ศ. (2 หลักท้าย) และ เดือนปัจจุบัน (2 หลัก)
+        let now = new Date();
+        let thaiYear = String(now.getFullYear() + 543).slice(-2); // เช่น 2569 -> 69
+        let month = String(now.getMonth() + 1).padStart(2, '0'); // เช่น 03
+        let prefixDate = `${thaiYear}${month}`; // เช่น 6903
+
+        // 3. จัดการเลขรัน 3 หลักท้ายแยกตามเครื่องและเดือน
+        let counterKey = `quot_counter_${prefixDate}_m${machineId}`;
+        let runningNum = parseInt(localStorage.getItem(counterKey) || '0', 10) + 1;
+        localStorage.setItem(counterKey, runningNum);
+
+        let runningStr = String(runningNum).padStart(3, '0'); // เช่น 001, 002
+
+        // 4. รวมร่างเป็นเลขที่บิล เช่น QT + 6903 + 01 + 001 = QT690301001
+        finalBillNo = `QT${prefixDate}${machineId}${runningStr}`;
         bNoInput.value = finalBillNo;
     } else {
         if (!bNo) {
@@ -2130,7 +2154,37 @@ let grandTotalVal = calculate();
         });
     }
 }
-
+// ฟังก์ชันสำหรับเปลี่ยนรหัสประจำเครื่อง
+function setMachineId() {
+    let currentId = localStorage.getItem('quot_machine_id') || '01';
+    Swal.fire({
+        title: 'ตั้งค่ารหัสประจำเครื่อง',
+        text: 'ระบุรหัสเครื่องหรือรหัสพนักงาน (2 หลัก เช่น 01, 02, 03) เพื่อป้องกันเลขบิลชนกัน',
+        input: 'text',
+        inputValue: currentId,
+        showCancelButton: true,
+        confirmButtonText: 'บันทึก',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#0284c7',
+        inputValidator: (value) => {
+            if (!value || value.trim() === '') {
+                return 'กรุณากรอกรหัสเครื่อง!';
+            }
+        }
+    }).then((result) => {
+        if (result.isConfirmed) {
+            let newId = result.value.trim().padStart(2, '0');
+            localStorage.setItem('quot_machine_id', newId);
+            Swal.fire({
+                icon: 'success',
+                title: 'บันทึกสำเร็จ',
+                text: `รหัสเครื่องปัจจุบันคือ: ${newId}`,
+                timer: 1500,
+                showConfirmButton: false
+            });
+        }
+    });
+}
     async function exportAllData() {
     try {
         // 1. ดึงข้อมูลล่าสุดจาก LocalStorage มาเป็นค่าเริ่มต้น
